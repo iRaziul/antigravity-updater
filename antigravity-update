@@ -7,6 +7,7 @@
 set -euo pipefail
 
 DOWNLOAD_PAGE_URL="https://antigravity.google/download"
+IDE_UPDATER_URL="https://antigravity-ide-auto-updater-974169037036.us-central1.run.app/api/update"
 IDE_DIR="/opt/antigravity-ide/Antigravity-IDE"
 APP_DIR="$HOME/.local/share/antigravity"
 USER_AGENT="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
@@ -77,9 +78,11 @@ done
 case "$(uname -m)" in
     x86_64|amd64)
         ARCH="x64"
+        IDE_UPDATER_ARCH="x64"
         ;;
     aarch64|arm64)
         ARCH="arm"
+        IDE_UPDATER_ARCH="arm64"
         ;;
     *)
         echo "Error: Unsupported architecture: $(uname -m)" >&2
@@ -125,7 +128,7 @@ get_local_app_version() {
 echo "Checking for Antigravity updates (Arch: linux-${ARCH})..."
 
 HTML=$(curl -fsSL -A "$USER_AGENT" "$DOWNLOAD_PAGE_URL" || true)
-if [ -z "$HTML" ]; then
+if [ -z "$HTML" ] && [ "$TARGET_APP" = true ]; then
     echo "Error: Failed to fetch download page from $DOWNLOAD_PAGE_URL" >&2
     exit 1
 fi
@@ -137,6 +140,17 @@ IDE_REMOTE_VER=""
 APP_REMOTE_VER=""
 [ -n "$IDE_URL" ] && IDE_REMOTE_VER=$(echo "$IDE_URL" | sed -n 's|.*/stable/\([^/]*\)/.*|\1|p')
 [ -n "$APP_URL" ] && APP_REMOTE_VER=$(echo "$APP_URL" | sed -n 's|.*/antigravity-hub/\([^/]*\)/.*|\1|p')
+
+if [ "$TARGET_IDE" = true ]; then
+    IDE_API_JSON=$(curl -fsSL -A "$USER_AGENT" "${IDE_UPDATER_URL}/linux-${IDE_UPDATER_ARCH}/stable/latest" || true)
+    IDE_API_URL=$(echo "$IDE_API_JSON" | grep -o -E '"url":"[^"]+"' | head -n 1 | cut -d'"' -f4 | sed 's/ /%20/g' || true)
+    IDE_API_VER=""
+    [ -n "$IDE_API_URL" ] && IDE_API_VER=$(echo "$IDE_API_URL" | sed -n 's|.*/stable/\([^/]*\)/.*|\1|p')
+    if [ -n "$IDE_API_VER" ] && { [ -z "$IDE_REMOTE_VER" ] || version_gt "$IDE_API_VER" "$IDE_REMOTE_VER"; }; then
+        IDE_URL="$IDE_API_URL"
+        IDE_REMOTE_VER="$IDE_API_VER"
+    fi
+fi
 
 IDE_LOCAL_VER=$(get_local_ide_version)
 APP_LOCAL_VER=$(get_local_app_version)
